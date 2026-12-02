@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-subagents",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -27,7 +27,7 @@
     "build": "bb plugin build"
   },
   "bb": {
-    "name": "Subagents",
+    "name": "Subagents Inspector",
     "description": "Inspect live subagents, workflow workers, reasoning traces, and tool calls in BB's thread side panel.",
     "branding": {
       "icon": "Bot"
