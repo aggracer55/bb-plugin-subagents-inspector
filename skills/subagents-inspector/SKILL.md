@@ -1,11 +1,11 @@
 ---
-name: subagents
-description: Explain, configure, or inspect the Subagents BB plugin, which shows spawned subagents, workflow workers, reasoning traces, and tool calls in BB's thread side panel.
+name: subagents-inspector
+description: Explain, configure, or inspect the Subagents Inspector BB plugin, which shows spawned subagents, workflow workers, reasoning traces, and tool calls in BB's thread side panel.
 ---
 
 # Subagents Inspector Plugin
 
-The `subagents` plugin (`bb-plugin-subagents`) displays subagents and workflow runs spawned inside a BB thread in two native surfaces:
+The `subagents-inspector` plugin (`bb-plugin-subagents-inspector`) displays subagents and workflow runs spawned inside a BB thread in two native surfaces:
 
 1. **Thread Info tab -> Subagents section:** Compact list of top-level subagents and workflows with status, step/worker counts, and duration. Hidden when the thread has 0 subagents.
 2. **Right side panel -> Subagents tab:** Full inspector showing subagent switcher pills, drill-down into workflow workers and depth 2-3 nested subagents, collapsible `Task prompt`, `Thinking` blocks, expandable `Tool calls`, and Markdown `Final output`.
@@ -13,16 +13,16 @@ The `subagents` plugin (`bb-plugin-subagents`) displays subagents and workflow r
 ## Settings
 
 ```sh
-bb plugin config subagents
-bb plugin config subagents set showInThreadContextCard true
-bb plugin config subagents set autoExpandThinking latest # latest | all | none
+bb plugin config subagents-inspector
+bb plugin config subagents-inspector set showInThreadContextCard true
+bb plugin config subagents-inspector set autoExpandThinking latest # latest | all | none
 ```
 
 ## RPC Inspection (CLI)
 
 ```sh
-bb plugin rpc call subagents listSubagents '{"threadId":"thr_..."}'
-bb plugin rpc call subagents getSubagentDetail '{"threadId":"thr_...","subagentId":"..."}'
+bb plugin rpc call subagents-inspector listSubagents --input-file <(printf '{"threadId":"thr_..."}') --json
+bb plugin rpc call subagents-inspector getSubagentDetail --input-file <(printf '{"threadId":"thr_...","subagentId":"..."}') --json
 ```
 
 ## Supported Providers & Boundaries

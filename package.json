@@ -1,11 +1,11 @@
 {
-  "name": "bb-plugin-subagents",
-  "version": "0.1.1",
+  "name": "bb-plugin-subagents-inspector",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/aggracer55/bb-plugin-subagents.git"
+    "url": "https://github.com/aggracer55/bb-plugin-subagents-inspector.git"
   },
   "keywords": [
     "bb-plugin",

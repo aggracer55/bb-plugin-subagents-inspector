@@ -1,4 +1,4 @@
-# Subagents Inspector (`bb-plugin-subagents`)
+# Subagents Inspector (`bb-plugin-subagents-inspector`)
 
 A BB plugin that surfaces live subagents, workflow runs, reasoning traces (`Thinking`), tool calls, token metrics, and final outputs inside BB's thread side panel — matching BB's native look, theme, and multi-host architecture.
 
@@ -27,7 +27,7 @@ Works across both the primary BB server and enrolled remote hosts via BB's `bb.h
 
 ## Settings
 
-Configure in **Settings -> Installed plugins -> Subagents Inspector** or via CLI (`bb plugin config subagents`):
+Configure in **Settings -> Installed plugins -> Subagents Inspector** or via CLI (`bb plugin config subagents-inspector`):
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |

@@ -15,7 +15,7 @@ describe("server.ts orchestrator", () => {
     });
 
     const { bb, harness } = createFakePluginHost({
-      pluginId: "subagents",
+      pluginId: "subagents-inspector",
       sdk: {
         threads: {
           get: async () => thread,
@@ -101,7 +101,7 @@ describe("server.ts orchestrator", () => {
     });
 
     const { bb, harness } = createFakePluginHost({
-      pluginId: "subagents",
+      pluginId: "subagents-inspector",
       sdk: {
         threads: {
           get: async () => thread,
@@ -163,7 +163,7 @@ describe("server.ts orchestrator", () => {
 
     const hostCalls: string[] = [];
     const { bb, harness } = createFakePluginHost({
-      pluginId: "subagents",
+      pluginId: "subagents-inspector",
       sdk: {
         threads: {
           get: async () => thread,
@@ -230,7 +230,7 @@ describe("server.ts orchestrator", () => {
     const hostCalls: string[] = [];
 
     const { bb, harness } = createFakePluginHost({
-      pluginId: "subagents",
+      pluginId: "subagents-inspector",
       sdk: {
         threads: {
           get: async () => thread,
