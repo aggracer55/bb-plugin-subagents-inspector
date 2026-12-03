@@ -7,6 +7,7 @@ import type {
   SubagentDetailResult,
   SubagentsListResult,
 } from "../src/types.js";
+import { makePromptFilename } from "../src/components/TaskPromptViewer.js";
 
 afterEach(() => {
   cleanup();
@@ -352,5 +353,101 @@ describe("app.tsx frontend slots", () => {
     expect(await slot.findByText(/Thread B unreachable/)).toBeTruthy();
     expect(slot.queryByText("Analyze batch 001")).toBeNull();
     slot.lifecycle.unmount();
+  });
+
+  it("opens Task prompt in a dedicated side-panel action tab with Preview/Raw toggle and sanitized .md filename", async () => {
+    expect(makePromptFilename("Final Branch Code Reviewer")).toBe(
+      "final-branch-code-reviewer-prompt.md",
+    );
+    expect(makePromptFilename("   ")).toBe("task-prompt.md");
+
+    const app = await loadPluginApp(() => import("../app.js"));
+    const tabSlot = app.tabs.find(
+      (t) =>
+        t.id === "subagents" &&
+        t.availability === "fixed" &&
+        t.context.kind === "thread",
+    )!;
+    const promptTabSlot = app.tabs.find(
+      (t) =>
+        t.id === "task-prompt" &&
+        t.availability === "action" &&
+        t.context.kind === "thread",
+    );
+    expect(promptTabSlot).toBeDefined();
+
+    const openTab = vi.fn(() => true);
+    const slot = renderSlot(
+      {
+        component: tabSlot.component as React.ComponentType<{
+          threadId: string;
+          environment: { id: string } | null;
+        }>,
+      },
+      { threadId: "thr_md", environment: { id: "env_1" } },
+      {
+        experimental_panel: { openTab },
+        rpc: {
+          listSubagents: () => sampleListResult(),
+          getSubagentDetail: () => sampleWorkflowDetail(),
+          setThreadWatch: () => ({ ok: true }),
+        },
+      },
+    );
+
+    const openTabBtn = await slot.findByRole("button", {
+      name: /Open Task prompt in new tab/i,
+    });
+    fireEvent.click(openTabBtn);
+
+    expect(openTab).toHaveBeenCalledWith({
+      tab: {
+        id: "task-prompt",
+        context: { kind: "thread" },
+        availability: "action",
+      },
+      params: {
+        subagentId: "wf-1",
+        title: "Analyze project modules",
+      },
+      title: "analyze-project-modules-prompt.md",
+    });
+    slot.lifecycle.unmount();
+
+    // Render the dedicated action tab itself and verify filename, content, and Preview/Raw switch
+    const promptSlot = renderSlot(
+      {
+        component: promptTabSlot!.component as React.ComponentType<{
+          threadId: string;
+          environment: { id: string } | null;
+          params: Record<string, string> | null;
+        }>,
+      },
+      {
+        threadId: "thr_md",
+        environment: { id: "env_1" },
+        params: { subagentId: "wf-1", title: "Analyze project modules" },
+      },
+      {
+        experimental_panel: { openTab },
+        rpc: {
+          listSubagents: () => sampleListResult(),
+          getSubagentDetail: () => sampleWorkflowDetail(),
+        },
+      },
+    );
+
+    expect(
+      await promptSlot.findByText("analyze-project-modules-prompt.md"),
+    ).toBeTruthy();
+    expect(
+      promptSlot.getByText(/Workflow script: \/tmp\/analyze\.py/),
+    ).toBeTruthy();
+
+    const rawBtn = promptSlot.getByRole("button", { name: /^Raw$/i });
+    fireEvent.click(rawBtn);
+    expect(rawBtn.getAttribute("aria-pressed")).toBe("true");
+
+    promptSlot.lifecycle.unmount();
   });
 });

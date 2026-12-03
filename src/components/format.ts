@@ -28,6 +28,34 @@ export const SUBAGENTS_TAB_TARGET_REF = {
   availability: "fixed" as const,
 };
 
+export interface TaskPromptTabParams {
+  [key: string]: JsonValue;
+  subagentId: string;
+  title: string;
+}
+
+export function parseTaskPromptTabParams(
+  value: JsonValue | null,
+): TaskPromptTabParams | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.subagentId !== "string" || obj.subagentId.length === 0) {
+    return null;
+  }
+  return {
+    subagentId: obj.subagentId,
+    title: typeof obj.title === "string" ? obj.title : "",
+  };
+}
+
+export const TASK_PROMPT_TAB_REF = {
+  id: "task-prompt",
+  context: { kind: "thread" as const },
+  availability: "action" as const,
+};
+
 export function formatDuration(
   durationMs: number | null,
   startedAt?: string | null,

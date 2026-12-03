@@ -8,7 +8,7 @@ A BB plugin that surfaces live subagents, workflow runs, reasoning traces (`Thin
 - **Dedicated Right-Panel Tab (`Subagents`):** Claude Desktop-style inspector with:
   - Top switcher pills (running subagents first, with live pulse dot, worker count badge, and elapsed duration)
   - Drill-down navigation into **workflow workers** (e.g. parallel batch agents) and **nested subagents** (depth 2–3) with a `Back` breadcrumb and instant search filter
-  - Collapsible **Task prompt**, **Thinking / Reasoning** blocks (with per-step toggles and an `Expand / Collapse thoughts` button), expandable **Tool calls** with monospace output previews, and Markdown-rendered **Final output** with one-click copy
+  - Collapsible **Task prompt** rendered as Markdown (with inline `Raw / MD` toggle, one-click copy, and an **`.md ↗`** button to open the prompt in a dedicated closable side-panel tab with Preview/Raw switch and `.md` download), **Thinking / Reasoning** blocks (with per-step toggles and an `Expand / Collapse thoughts` button), expandable **Tool calls** with monospace output previews, and Markdown-rendered **Final output** with one-click copy
   - Automatic pause of host file watchers when the tab is hidden
 - **Thread Context Card support:** Optionally mirrors active and recent subagents into BB's Thread Context Card (configurable in plugin settings).
 

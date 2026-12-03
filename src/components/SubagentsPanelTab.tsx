@@ -27,6 +27,7 @@ import {
   useSubagentsList,
   useThreadWatchLease,
 } from "./useSubagents.js";
+import { TaskPromptSection } from "./TaskPromptViewer.js";
 
 const SUBAGENTS_FIXED_TAB_REF = {
   id: "subagents",
@@ -572,26 +573,15 @@ export function SubagentsPanelTab({ threadId }: { threadId: string }) {
               </div>
             </div>
 
-            {/* Collapsible task prompt */}
+            {/* Collapsible task prompt with Markdown rendering & open-in-tab action */}
             {detail.prompt && (
-              <div className="rounded-lg border border-border bg-card">
-                <button
-                  type="button"
-                  onClick={() => setPromptOpen((v) => !v)}
-                  className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
-                >
-                  <span>Task prompt</span>
-                  <BbIcon
-                    name={promptOpen ? "ChevronDown" : "ChevronRight"}
-                    className="size-3.5"
-                  />
-                </button>
-                {promptOpen && (
-                  <div className="max-h-56 overflow-y-auto border-t border-border/60 px-3 py-2 text-xs whitespace-pre-wrap break-words text-muted-foreground">
-                    {detail.prompt}
-                  </div>
-                )}
-              </div>
+              <TaskPromptSection
+                subagentId={detail.summary.id}
+                title={detail.summary.title}
+                prompt={detail.prompt}
+                open={promptOpen}
+                onToggleOpen={() => setPromptOpen((v) => !v)}
+              />
             )}
 
             {/* Workers / nested subagents drill-down list */}

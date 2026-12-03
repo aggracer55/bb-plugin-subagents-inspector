@@ -10,6 +10,7 @@ const VERIFIED_BB_ICONS = new Set([
   "AlertCircle",
   "ArrowLeft",
   "ArrowReloadHorizontal",
+  "ArrowUpRight",
   "Bot",
   "Brain",
   "Check",
@@ -19,13 +20,19 @@ const VERIFIED_BB_ICONS = new Set([
   "CircleCheck",
   "CircleQuestion",
   "CircleX",
+  "Code",
   "Copy",
+  "Download",
+  "Eye",
+  "FileText",
   "GitBranch",
   "Info",
+  "Maximize2",
   "RotateCcw",
   "UserRound",
   "UserRoundPlus",
   "Workflow",
+  "X",
 ]);
 
 describe("BB icon names", () => {
@@ -41,6 +48,7 @@ describe("BB icon names", () => {
       "src/components/SubagentsInfoSection.tsx",
       "src/components/SubagentsContextCard.tsx",
       "src/components/SubagentsPanelTab.tsx",
+      "src/components/TaskPromptViewer.tsx",
     ];
     for (const rel of files) {
       const content = readFileSync(path.join(root, rel), "utf8");

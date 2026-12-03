@@ -6,6 +6,7 @@ import { validateSubagentTabTarget } from "./src/components/format.js";
 import { SubagentsContextCard } from "./src/components/SubagentsContextCard.js";
 import { SubagentsInfoSection } from "./src/components/SubagentsInfoSection.js";
 import { SubagentsPanelTab } from "./src/components/SubagentsPanelTab.js";
+import { TaskPromptTab } from "./src/components/TaskPromptViewer.js";
 import { useSubagentsList } from "./src/components/useSubagents.js";
 
 function useSubagentsTabVisible({ threadId }: { threadId: string }): boolean {
@@ -42,5 +43,17 @@ export default definePluginApp((app) => {
     experimental_target: {
       validate: validateSubagentTabTarget,
     },
+  });
+
+  app.slots.experimental_tab({
+    context: { kind: "thread" },
+    availability: "action",
+    id: "task-prompt",
+    title: "Task prompt",
+    icon: "FileText",
+    tooltip: "View a subagent's task prompt as Markdown",
+    layout: "flush",
+    component: TaskPromptTab,
+    useVisible: useSubagentsTabVisible,
   });
 });

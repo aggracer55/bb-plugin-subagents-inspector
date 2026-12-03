@@ -3,7 +3,7 @@ See every subagent and workflow worker an agent spawns without digging through c
 ## What you get
 
 - **Info tab section:** A compact **Subagents** list directly under thread details showing status, step and worker counts, token totals, and elapsed duration. Click any entry to jump straight into its detail view.
-- **Dedicated Subagents panel tab:** Switch between active and completed subagents, expand collapsible **Thinking** blocks, inspect monospace **Tool calls** with output previews, read the collapsible **Task prompt**, and copy the Markdown-rendered **Final output**.
+- **Dedicated Subagents panel tab:** Switch between active and completed subagents, expand collapsible **Thinking** blocks, inspect monospace **Tool calls** with output previews, read **Task prompt** as rendered Markdown (inline or in a dedicated closable `.md` panel tab with Preview/Raw toggle, Copy, and Download), and copy the Markdown-rendered **Final output**.
 - **Workflow worker & nested drill-down:** Large parallel workflows stay a single entry in the top-level list while letting you filter and drill into individual worker agents and nested subagents (up to depth 3) with a `Back` breadcrumb.
 - **Thread Context Card support:** Optionally mirrors active and recent subagents in BB's Thread Context Card when enabled.
 
