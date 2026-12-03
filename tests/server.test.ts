@@ -311,4 +311,112 @@ describe("server.ts orchestrator", () => {
       await harness.lifecycle.dispose();
     }
   });
+
+  it("maps BB 0.51 built-in acp-antigravity threads to the agy host worker alongside legacy agy", async () => {
+    const thread = makeThreadResponse({
+      id: "thr_acp_agy",
+      providerId: "acp-antigravity",
+      environmentId: "env_1",
+      status: "idle",
+    });
+    const receivedInputs: Array<{ method: string; input: unknown }> = [];
+    const { bb, harness } = createFakePluginHost({
+      pluginId: "subagents-inspector",
+      sdk: {
+        threads: {
+          get: async () => thread,
+          events: {
+            list: async () => [
+              {
+                id: "ev_acp_1",
+                scope: { kind: "thread" },
+                threadId: "thr_acp_agy",
+                seq: 1,
+                type: "thread/identity",
+                createdAt: 1796000000000,
+                data: {
+                  type: "thread/identity",
+                  threadId: "thr_acp_agy",
+                  providerThreadId: "acp-agy-conv-uuid-1",
+                },
+              },
+            ],
+          },
+        },
+        environments: {
+          get: async () => ({ id: "env_1", hostId: "host_primary" }),
+        },
+      },
+      experimental_callHostRpc: async ({ method, input }) => {
+        receivedInputs.push({ method, input });
+        if (method === "listHostSubagents") {
+          return {
+            summaries: [
+              {
+                id: "sub-acp-agy-1",
+                parentId: null,
+                source: "agy",
+                kind: "subagent",
+                title: "Built-in Antigravity Reviewer",
+                subagentType: "research",
+                model: "gemini-4-neon",
+                status: "completed",
+                startedAt: "2026-12-03T02:00:00.000Z",
+                finishedAt: "2026-12-03T02:01:00.000Z",
+                durationMs: 60000,
+                stepCount: 2,
+                toolCallCount: 1,
+                childCount: 0,
+                runningChildCount: 0,
+                latestActivity: "Completed",
+                tokens: null,
+              },
+            ],
+            truncated: false,
+            warning: null,
+          };
+        }
+        if (method === "watchHostThread") return { watching: true };
+        return { detail: null, warning: null };
+      },
+    });
+
+    await plugin(bb);
+    try {
+      const result = (await harness.behavior.callRpc("listSubagents", {
+        threadId: "thr_acp_agy",
+      })) as {
+        providerId: string | null;
+        subagents: Array<{ id: string; title: string }>;
+        hostWarning: string | null;
+      };
+      expect(result.providerId).toBe("acp-antigravity");
+      expect(result.hostWarning).toBeNull();
+      expect(result.subagents).toHaveLength(1);
+      expect(result.subagents[0]!.id).toBe("sub-acp-agy-1");
+      expect(receivedInputs[0]).toEqual({
+        method: "listHostSubagents",
+        input: {
+          providerKind: "agy",
+          providerThreadId: "acp-agy-conv-uuid-1",
+          parentThreadActive: false,
+        },
+      });
+
+      await harness.behavior.callRpc("setThreadWatch", {
+        threadId: "thr_acp_agy",
+        active: true,
+        viewerId: "v1",
+      });
+      expect(
+        receivedInputs.some(
+          (call) =>
+            call.method === "watchHostThread" &&
+            (call.input as { providerKind?: string }).providerKind === "agy",
+        ),
+      ).toBe(true);
+    } finally {
+      await harness.lifecycle.dispose();
+    }
+  });
 });

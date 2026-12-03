@@ -52,7 +52,13 @@ interface WatchedThreadRecord {
 
 function mapProviderToHostKind(providerId: string | null): HostProviderKind | null {
   if (!providerId) return null;
-  if (providerId === "agy") return "agy";
+  if (
+    providerId === "agy" ||
+    providerId === "acp-antigravity" ||
+    providerId === "antigravity"
+  ) {
+    return "agy";
+  }
   if (providerId === "acp-opencode" || providerId === "opencode") return "opencode";
   if (providerId === "acp-kimi-code" || providerId === "kimi-code") {
     return "kimi-code";

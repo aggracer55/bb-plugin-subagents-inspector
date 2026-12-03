@@ -10,7 +10,7 @@ See every subagent and workflow worker an agent spawns without digging through c
 ## Supported providers
 
 - **Claude Code, Codex, Cursor, Grok, Pi, and future native providers:** Reads BB's native `delegation`, `parentToolCallId`, and agent/workflow `backgroundTask` events. Excludes background shell commands (`local_bash`) and groups multi-turn resumed subagents into a single card with turn dividers.
-- **Antigravity (`agy`):** Uses a lightweight host worker on the thread's machine to watch local `transcript.jsonl`, completion messages, and `run_workflow` task logs with full worker drill-down.
+- **Antigravity (`acp-antigravity` & `agy`):** Uses a lightweight host worker on the thread's machine to watch local `transcript.jsonl`, completion messages, and `run_workflow` task logs with full worker drill-down.
 - **OpenCode (`acp-opencode`):** Reads `~/.local/share/opencode/opencode.db` read-only via Node's built-in `node:sqlite` (no native binary build required) for child session trees, reasoning traces, and tool calls.
 - **Kimi Code (`acp-kimi-code`):** Probes local Kimi session subagent logs on the thread's host.
 

@@ -19,7 +19,7 @@ A BB plugin that surfaces live subagents, workflow runs, reasoning traces (`Thin
 | **Claude Code** | Native BB `delegation` + `parentToolCallId` events (child `backgroundTask` usage/summary merged automatically; `local_bash` excluded) |
 | **Codex** | Native BB `delegation` + `parentToolCallId` events (resumed multi-turn `childRef`s grouped into one card with `Turn N` dividers) |
 | **Cursor / Grok / Pi / future providers** | Universal BB events adapter (`delegation` / `parentToolCallId` / agent `backgroundTask`) |
-| **Antigravity (`agy`)** | Host worker watches `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`, `messages/*.json`, and `run_workflow` task logs (with drill-down into workflow workers; async `run_command` excluded) |
+| **Antigravity (`acp-antigravity`, `agy`)** | Host worker watches `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`, `messages/*.json`, and `run_workflow` task logs (with drill-down into workflow workers; async `run_command` excluded) |
 | **OpenCode (`acp-opencode`)** | Host worker reads `~/.local/share/opencode/opencode.db` read-only via Node's built-in `node:sqlite` (zero native C++ dependencies) for `session_v2`/`session` child trees and `session_part` reasoning/tools/text |
 | **Kimi Code (`acp-kimi-code`)** | Extensible host adapter probing `KIMI_CODE_HOME`, `~/.kimi-code`, and `~/.kimi` session subagent logs |
 
