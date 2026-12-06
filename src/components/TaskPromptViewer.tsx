@@ -16,14 +16,18 @@ import {
 } from "./format.js";
 import { useSubagentDetail, useSubagentsList } from "./useSubagents.js";
 
-export function makePromptFilename(title: string): string {
+export function makePromptFilename(
+  title: string,
+  section: "prompt" | "output" = "prompt",
+): string {
   const slug = title
     .trim()
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 64);
-  return `${slug || "task"}-prompt.md`;
+  const suffix = section === "output" ? "output" : "prompt";
+  return `${slug || "task"}-${suffix}.md`;
 }
 
 function downloadMarkdownFile(filename: string, content: string): void {
@@ -190,24 +194,30 @@ export function TaskPromptTab({
   }, [threadId, subagentId]);
 
   const detail = detailData?.detail ?? null;
-  const resolvedTitle = detail?.summary.title || parsed?.title || "Task prompt";
+  const section: "prompt" | "output" = parsed?.section === "output" ? "output" : "prompt";
+  const resolvedTitle =
+    detail?.summary.title ||
+    parsed?.title ||
+    (section === "output" ? "Final output" : "Task prompt");
   const filename = useMemo(
-    () => makePromptFilename(resolvedTitle),
-    [resolvedTitle],
+    () => makePromptFilename(resolvedTitle, section),
+    [resolvedTitle, section],
   );
-  const prompt = detail?.prompt ?? null;
+  const content =
+    section === "output" ? (detail?.finalOutput ?? null) : (detail?.prompt ?? null);
+  const label = section === "output" ? "final output" : "task prompt";
 
-  const handleCopyPrompt = async () => {
-    if (!prompt) return;
-    const ok = await experimental_copyToClipboard({ text: prompt });
-    if (ok) toast.success("Copied task prompt to clipboard");
-    else toast.error("Failed to copy task prompt");
+  const handleCopyContent = async () => {
+    if (!content) return;
+    const ok = await experimental_copyToClipboard({ text: content });
+    if (ok) toast.success(`Copied ${label} to clipboard`);
+    else toast.error(`Failed to copy ${label}`);
   };
 
-  const handleDownloadPrompt = () => {
-    if (!prompt) return;
+  const handleDownloadContent = () => {
+    if (!content) return;
     try {
-      downloadMarkdownFile(filename, prompt);
+      downloadMarkdownFile(filename, content);
     } catch {
       toast.error("Failed to download Markdown file");
     }
@@ -239,7 +249,7 @@ export function TaskPromptTab({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {prompt && (
+          {content && (
             <>
               <div
                 role="group"
@@ -278,9 +288,9 @@ export function TaskPromptTab({
 
               <button
                 type="button"
-                onClick={() => void handleCopyPrompt()}
-                title="Copy task prompt"
-                aria-label="Copy task prompt"
+                onClick={() => void handleCopyContent()}
+                title={`Copy ${label}`}
+                aria-label={`Copy ${label}`}
                 className="inline-flex items-center justify-center rounded-md border border-border p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <BbIcon name="Copy" className="size-3.5" />
@@ -288,7 +298,7 @@ export function TaskPromptTab({
 
               <button
                 type="button"
-                onClick={handleDownloadPrompt}
+                onClick={handleDownloadContent}
                 title="Download .md"
                 aria-label="Download .md"
                 className="inline-flex items-center justify-center rounded-md border border-border p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -317,7 +327,7 @@ export function TaskPromptTab({
         {error && !detail && (
           <div className="flex flex-col items-center justify-center gap-2 py-8 text-center text-xs text-muted-foreground">
             <BbIcon name="AlertCircle" className="size-4 text-destructive" />
-            <p>Could not load task prompt: {error}</p>
+            <p>Could not load {label}: {error}</p>
             <button
               type="button"
               onClick={refetch}
@@ -330,24 +340,24 @@ export function TaskPromptTab({
 
         {isLoading && !detail && (
           <div className="py-8 text-center text-xs text-muted-foreground">
-            Loading task prompt…
+            Loading {label}…
           </div>
         )}
 
-        {!isLoading && !error && !prompt && (
+        {!isLoading && !error && !content && (
           <div className="py-8 text-center text-xs text-muted-foreground">
-            No task prompt available for this subagent.
+            No {label} available for this subagent.
           </div>
         )}
 
-        {prompt &&
+        {content &&
           (viewMode === "preview" ? (
             <div className="text-xs leading-relaxed text-foreground">
-              <Markdown content={prompt} />
+              <Markdown content={content} />
             </div>
           ) : (
             <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-foreground">
-              {prompt}
+              {content}
             </pre>
           ))}
       </div>

@@ -32,7 +32,7 @@ Configure in **Settings -> Installed plugins -> Subagents Inspector** or via CLI
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `showInThreadContextCard` | `boolean` | `true` | Also show subagents in BB's Thread Context Card when enabled |
-| `autoExpandThinking` | `select` | `"latest"` | Default state of Thinking blocks: `"latest"`, `"all"`, or `"none"` |
+| `autoExpandThinking` | `select` | `"none"` | Default state of Thinking blocks: `"none"` (collapsed), `"latest"`, or `"all"` |
 
 ## Development
 

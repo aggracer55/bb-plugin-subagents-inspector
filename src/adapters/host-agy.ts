@@ -6,7 +6,7 @@ import {
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   LIMITS,
@@ -137,7 +137,72 @@ interface RawTranscriptLine {
   output_tokens?: number;
   thinking?: string;
   content?: string;
+  truncated_fields?: string[];
   tool_calls?: Array<{ name?: string; args?: Record<string, unknown> }>;
+}
+
+function unescapeTruncatedJsonString(raw: string): string {
+  const stripped = raw.startsWith('"') ? raw.slice(1) : raw;
+  return stripped
+    .replace(/\\r\\n/gu, "\n")
+    .replace(/\\n/gu, "\n")
+    .replace(/\\t/gu, "\t")
+    .replace(/\\"/gu, '"')
+    .replace(/\\\\/gu, "\\");
+}
+
+function extractMessageArg(args: Record<string, unknown> | undefined): {
+  text: string | null;
+  looksTruncated: boolean;
+} {
+  if (!args) return { text: null, looksTruncated: false };
+  const raw = args.Message ?? args.message;
+  if (typeof raw !== "string") return { text: null, looksTruncated: false };
+  const trimmed = raw.trim();
+  if (trimmed === "") return { text: null, looksTruncated: false };
+  if (trimmed.startsWith('"')) {
+    if (trimmed.endsWith('"')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (typeof parsed === "string") {
+          const looksTruncated = parsed.includes("... [truncated]") || parsed.endsWith("...[truncated]");
+          return { text: parsed, looksTruncated };
+        }
+      } catch {
+        // fall through to truncated unescape
+      }
+    }
+    return { text: unescapeTruncatedJsonString(trimmed), looksTruncated: true };
+  }
+  const looksTruncated = trimmed.includes("... [truncated]") || trimmed.endsWith("...[truncated]");
+  return { text: trimmed, looksTruncated };
+}
+
+function summarizeMessageFirstLine(message: string): string {
+  for (const line of message.split(/\r?\n/u)) {
+    const clean = line.trim();
+    if (clean !== "") {
+      return truncateChars(clean, LIMITS.maxToolSummaryChars).value;
+    }
+  }
+  return "";
+}
+
+function loadFullTranscriptByStep(
+  brainRoot: string,
+  logPath: string,
+): Map<number, RawTranscriptLine> | null {
+  if (basename(logPath) !== "transcript.jsonl") return null;
+  const fullPath = resolve(join(dirname(logPath), "transcript_full.jsonl"));
+  const records = parseJsonlSafe(brainRoot, fullPath);
+  if (records.length === 0) return null;
+  const byStep = new Map<number, RawTranscriptLine>();
+  for (let i = 0; i < records.length; i++) {
+    const rec = records[i]!;
+    const key = typeof rec.step_index === "number" ? rec.step_index : i;
+    byStep.set(key, rec);
+  }
+  return byStep;
 }
 
 function parseJsonlSafe(brainRoot: string, filePath: string): RawTranscriptLine[] {
@@ -176,33 +241,37 @@ function readParentMessages(
   const result = new Map<string, CompletionMessage>();
   if (!SAFE_ID_RE.test(convId)) return result;
   const msgDir = join(brainRoot, convId, ".system_generated", "messages");
-  if (!isConfinedRealPath(brainRoot, msgDir, false)) return result;
-  let files: string[];
-  try {
-    files = readdirSync(msgDir);
-  } catch {
-    return result;
-  }
-  for (const name of files) {
-    if (!name.endsWith(".json") || name === "read.json") continue;
-    const p = join(msgDir, name);
-    if (!isConfinedRealPath(brainRoot, p, false)) continue;
+  const candidateDirs = [msgDir, join(msgDir, "undelivered")];
+
+  for (const dir of candidateDirs) {
+    if (!isConfinedRealPath(brainRoot, dir, false)) continue;
+    let files: string[];
     try {
-      const data = asRecord(JSON.parse(readFileSync(p, "utf8")));
-      if (!data) continue;
-      const sender = typeof data.sender === "string" ? data.sender : null;
-      if (!sender) continue;
-      const timestamp = typeof data.timestamp === "string" ? data.timestamp : null;
-      const content = typeof data.content === "string" ? data.content : null;
-      const prev = result.get(sender);
-      if (
-        !prev ||
-        (timestamp && (!prev.timestamp || timestamp > prev.timestamp))
-      ) {
-        result.set(sender, { timestamp, content });
-      }
+      files = readdirSync(dir);
     } catch {
-      // ignore corrupted message file
+      continue;
+    }
+    for (const name of files) {
+      if (!name.endsWith(".json") || name === "read.json") continue;
+      const p = join(dir, name);
+      if (!isConfinedRealPath(brainRoot, p, false)) continue;
+      try {
+        const data = asRecord(JSON.parse(readFileSync(p, "utf8")));
+        if (!data) continue;
+        const sender = typeof data.sender === "string" ? data.sender : null;
+        if (!sender) continue;
+        const timestamp = typeof data.timestamp === "string" ? data.timestamp : null;
+        const content = typeof data.content === "string" ? data.content : null;
+        const prev = result.get(sender);
+        if (
+          !prev ||
+          (timestamp && (!prev.timestamp || timestamp > prev.timestamp))
+        ) {
+          result.set(sender, { timestamp, content });
+        }
+      } catch {
+        // ignore corrupted message file
+      }
     }
   }
   return result;
@@ -458,6 +527,10 @@ function buildSubagentDetailFromTranscript(
   let turnIndex = 1;
   let seenAssistantReply = false;
   let finalOutput: string | null = null;
+  let calledSendMessage = false;
+  let lastSentMessage: string | null = null;
+  let fullTranscriptByStep: Map<number, RawTranscriptLine> | null | undefined =
+    undefined;
   let lastTimestamp: string | null = call.startedAt;
   let latestActivity: string | null = null;
   let lastPlannerHadTools = false;
@@ -519,10 +592,13 @@ function buildSubagentDetailFromTranscript(
 
     const toolCalls: SubagentToolCall[] = [];
     const rawCalls = Array.isArray(rec.tool_calls) ? rec.tool_calls : [];
+    const toolCallsTruncated =
+      Array.isArray(rec.truncated_fields) &&
+      rec.truncated_fields.includes("tool_calls");
     for (let t = 0; t < rawCalls.length; t++) {
       const tc = rawCalls[t]!;
       const name = tc?.name ?? "tool";
-      const summary = summarizeAgyToolArgs(tc?.args);
+      let summary = summarizeAgyToolArgs(tc?.args);
       const outRec = genericOutputs[t];
       const outStatus =
         outRec === undefined
@@ -543,6 +619,33 @@ function buildSubagentDetailFromTranscript(
           if (b.truncated) truncated = true;
         }
       }
+
+      if (name === "send_message") {
+        calledSendMessage = true;
+        let { text: sentMsg, looksTruncated } = extractMessageArg(tc?.args);
+        if (toolCallsTruncated || looksTruncated) {
+          if (fullTranscriptByStep === undefined) {
+            fullTranscriptByStep = loadFullTranscriptByStep(brainRoot, call.logPath);
+          }
+          const stepKey = typeof rec.step_index === "number" ? rec.step_index : i;
+          const fullCall = fullTranscriptByStep?.get(stepKey)?.tool_calls?.[t];
+          const fullExtracted = extractMessageArg(fullCall?.args);
+          if (fullExtracted.text) {
+            sentMsg = fullExtracted.text;
+          }
+        }
+        if (sentMsg) {
+          lastSentMessage = sentMsg;
+          const firstLine = summarizeMessageFirstLine(sentMsg);
+          if (firstLine) summary = firstLine;
+          if (outStatus !== "failed") {
+            const b = truncateText(sentMsg, LIMITS.maxToolOutputBytes);
+            outputPreview = b.value;
+            if (b.truncated) truncated = true;
+          }
+        }
+      }
+
       toolCalls.push({
         id: `${rec.step_index ?? i}-tc-${t}`,
         name,
@@ -579,11 +682,25 @@ function buildSubagentDetailFromTranscript(
     });
   }
 
-  if (completionMsg?.content && !finalOutput) {
-    const b = truncateText(
-      completionMsg.content.trim(),
-      LIMITS.maxPromptOrOutputBytes,
-    );
+  // Antigravity subagents typically send their full report via `send_message`
+  // (saved untruncated in parent's `.system_generated/messages/*.json` and `transcript_full.jsonl`)
+  // and finish with a short closing line ("Review complete and sent...").
+  const parentReport = completionMsg?.content?.trim() || null;
+  const sentReport = lastSentMessage?.trim() || null;
+  const preferredReport =
+    parentReport &&
+    (!finalOutput ||
+      parentReport.length > finalOutput.length ||
+      (calledSendMessage && finalOutput.length < 300))
+      ? parentReport
+      : sentReport &&
+          (!finalOutput ||
+            sentReport.length > finalOutput.length ||
+            finalOutput.length < 300)
+        ? sentReport
+        : null;
+  if (preferredReport) {
+    const b = truncateText(preferredReport, LIMITS.maxPromptOrOutputBytes);
     finalOutput = b.value;
     if (b.truncated) truncated = true;
   }

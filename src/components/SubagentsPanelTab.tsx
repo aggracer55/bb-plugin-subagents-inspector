@@ -3,6 +3,7 @@ import {
   Markdown,
   experimental_Icon as BbIcon,
   experimental_copyToClipboard,
+  experimental_useAppPanel,
   experimental_useFixedTabTarget,
   experimental_useTabVisible,
   useSettings,
@@ -15,6 +16,7 @@ import type {
   SubagentToolCall,
 } from "../types.js";
 import {
+  TASK_PROMPT_TAB_REF,
   formatCompactCount,
   formatDuration,
   formatSourceLabel,
@@ -27,7 +29,10 @@ import {
   useSubagentsList,
   useThreadWatchLease,
 } from "./useSubagents.js";
-import { TaskPromptSection } from "./TaskPromptViewer.js";
+import {
+  TaskPromptSection,
+  makePromptFilename,
+} from "./TaskPromptViewer.js";
 
 const SUBAGENTS_FIXED_TAB_REF = {
   id: "subagents",
@@ -183,15 +188,17 @@ interface BreadcrumbEntry {
 }
 
 export function SubagentsPanelTab({ threadId }: { threadId: string }) {
+  const panel = experimental_useAppPanel();
   const isTabVisible = experimental_useTabVisible();
   const targetState = experimental_useFixedTabTarget<SubagentTabTarget>(
     SUBAGENTS_FIXED_TAB_REF,
   );
   const { values } = useSettings();
   const autoExpandMode =
-    values?.autoExpandThinking === "all" || values?.autoExpandThinking === "none"
+    values?.autoExpandThinking === "all" ||
+    values?.autoExpandThinking === "latest"
       ? values.autoExpandThinking
-      : "latest";
+      : "none";
 
   const {
     data: listData,
@@ -674,18 +681,43 @@ export function SubagentsPanelTab({ threadId }: { threadId: string }) {
             {/* Final output */}
             {detail.finalOutput && (
               <div className="rounded-lg border border-border bg-card">
-                <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
+                <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
                   <span className="text-xs font-semibold text-foreground">
                     Final output
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyOutput(detail.finalOutput!)}
-                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-                  >
-                    <BbIcon name="Copy" className="size-3" />
-                    <span>Copy</span>
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        panel?.openTab({
+                          tab: TASK_PROMPT_TAB_REF,
+                          params: {
+                            subagentId: detail.summary.id,
+                            title: detail.summary.title,
+                            section: "output",
+                          },
+                          title: makePromptFilename(
+                            detail.summary.title,
+                            "output",
+                          ),
+                        })
+                      }
+                      title="Open Final output in new tab"
+                      aria-label="Open Final output in new tab"
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <span>.md</span>
+                      <BbIcon name="ArrowUpRight" className="size-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyOutput(detail.finalOutput!)}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <BbIcon name="Copy" className="size-3" />
+                      <span>Copy</span>
+                    </button>
+                  </div>
                 </div>
                 <div className="p-3 text-xs leading-relaxed">
                   <Markdown content={detail.finalOutput} />

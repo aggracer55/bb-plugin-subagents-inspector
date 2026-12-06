@@ -16,4 +16,4 @@ See every subagent and workflow worker an agent spawns without digging through c
 
 ## Settings & notes
 
-Configure via **Settings -> Installed plugins -> Subagents Inspector** or `bb plugin config subagents-inspector`: `showInThreadContextCard` (default `true`) and `autoExpandThinking` (`latest`, `all`, or `none`). Read-only inspection only; does not stop or message subagents, and works across both the primary server and enrolled remote hosts.
+Configure via **Settings -> Installed plugins -> Subagents Inspector** or `bb plugin config subagents-inspector`: `showInThreadContextCard` (default `true`) and `autoExpandThinking` (`none` by default, `latest`, or `all`). Read-only inspection only; does not stop or message subagents, and works across both the primary server and enrolled remote hosts.

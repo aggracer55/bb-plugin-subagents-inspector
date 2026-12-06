@@ -132,13 +132,13 @@ export default async function plugin(bb: BbPluginApi) {
     autoExpandThinking: {
       type: "select",
       label: "Auto-expand Thinking blocks",
-      options: ["latest", "all", "none"],
+      options: ["none", "latest", "all"],
       experimental_optionLabels: {
-        latest: "Latest active step (default)",
+        none: "Collapsed (default)",
+        latest: "Latest active step",
         all: "All steps",
-        none: "Collapsed",
       },
-      default: "latest",
+      default: "none",
     },
   });
 

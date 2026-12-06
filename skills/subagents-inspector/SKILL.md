@@ -15,7 +15,7 @@ The `subagents-inspector` plugin (`bb-plugin-subagents-inspector`) displays suba
 ```sh
 bb plugin config subagents-inspector
 bb plugin config subagents-inspector set showInThreadContextCard true
-bb plugin config subagents-inspector set autoExpandThinking latest # latest | all | none
+bb plugin config subagents-inspector set autoExpandThinking none # none | latest | all
 ```
 
 ## RPC Inspection (CLI)

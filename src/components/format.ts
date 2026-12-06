@@ -32,6 +32,7 @@ export interface TaskPromptTabParams {
   [key: string]: JsonValue;
   subagentId: string;
   title: string;
+  section: "prompt" | "output";
 }
 
 export function parseTaskPromptTabParams(
@@ -47,6 +48,7 @@ export function parseTaskPromptTabParams(
   return {
     subagentId: obj.subagentId,
     title: typeof obj.title === "string" ? obj.title : "",
+    section: obj.section === "output" ? "output" : "prompt",
   };
 }
 

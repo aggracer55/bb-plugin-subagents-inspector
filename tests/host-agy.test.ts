@@ -540,4 +540,138 @@ describe("host-agy adapter", () => {
     expect(deepDetail!.summary.status).toBe("failed");
     expect(deepDetail!.steps[0]!.toolCalls[0]!.status).toBe("running");
   });
+
+  it("surfaces full send_message report as finalOutput instead of short closing stub, and expands send_message body via transcript_full.jsonl", async () => {
+    const root = makeBrainRoot();
+    const fullReport = [
+      "# Adversarial Code Review — Layer 4",
+      "",
+      "## Important Findings (6)",
+      "1. `bonuses.weapon_power` evaluates raw weapon power instead of computed bonus.",
+      "2. Fallback defaults to zero when explicit keys exist.",
+    ].join("\n");
+
+    const subLog = writeTranscript(root, subId, [
+      {
+        step_index: 120,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-12-06T23:10:00Z",
+        truncated_fields: ["tool_calls"],
+        tool_calls: [
+          {
+            name: "send_message",
+            args: {
+              Message:
+                '"# Adversarial Code Review — Layer 4\\n\\n## Important Findings (6)... [truncated]',
+              Recipient: `"${parentId}"`,
+            },
+          },
+        ],
+      },
+      {
+        step_index: 121,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-06T23:10:00Z",
+        content: "Message sent.",
+      },
+      {
+        step_index: 122,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-12-06T23:10:02Z",
+        content:
+          "Review complete and sent to the parent agent via `send_message` (0 Critical, 6 Important, 10 Minor findings).",
+      },
+    ]);
+
+    // Write sibling transcript_full.jsonl with untruncated send_message payload
+    writeFileSync(
+      join(
+        root,
+        subId,
+        ".system_generated",
+        "logs",
+        "transcript_full.jsonl",
+      ),
+      [
+        JSON.stringify({
+          step_index: 120,
+          source: "MODEL",
+          type: "PLANNER_RESPONSE",
+          status: "DONE",
+          tool_calls: [
+            {
+              name: "send_message",
+              args: { Message: fullReport, Recipient: parentId },
+            },
+          ],
+        }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+
+    writeTranscript(root, parentId, [
+      {
+        step_index: 1,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-12-06T23:00:00Z",
+        tool_calls: [
+          {
+            name: "invoke_subagent",
+            args: { Role: '"Adversarial Reviewer"', TypeName: '"research"' },
+          },
+        ],
+      },
+      {
+        step_index: 2,
+        source: "MODEL",
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-12-06T23:00:01Z",
+        content: `Created the following subagent:\n{"conversationId": "${subId}", "logAbsoluteUri": "file://${subLog}"}`,
+      },
+    ]);
+
+    // Case 1: without parent messages file, transcript_full.jsonl supplies full report
+    const detailFromFull = await getAgySubagentDetail(parentId, subId, {
+      brainRoot: root,
+    });
+    expect(detailFromFull).not.toBeNull();
+    expect(detailFromFull!.finalOutput).toBe(fullReport);
+    const sendCall = detailFromFull!.steps[0]!.toolCalls[0]!;
+    expect(sendCall.name).toBe("send_message");
+    expect(sendCall.summary).toBe("# Adversarial Code Review — Layer 4");
+    expect(sendCall.outputPreview).toContain("bonuses.weapon_power");
+
+    // Case 2: parent undelivered message file also supplies full report
+    const undeliveredDir = join(
+      root,
+      parentId,
+      ".system_generated",
+      "messages",
+      "undelivered",
+    );
+    mkdirSync(undeliveredDir, { recursive: true });
+    writeFileSync(
+      join(undeliveredDir, "msg-1.json"),
+      JSON.stringify({
+        sender: subId,
+        timestamp: "2026-12-06T23:10:01Z",
+        content: `${fullReport}\n\n## Minor Findings (10)`,
+      }),
+      "utf8",
+    );
+
+    const detailFromParentMsg = await getAgySubagentDetail(parentId, subId, {
+      brainRoot: root,
+    });
+    expect(detailFromParentMsg!.finalOutput).toContain("## Minor Findings (10)");
+  });
 });
