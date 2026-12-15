@@ -15,6 +15,7 @@ function makeBrainRoot(): string {
 
 afterEach(() => {
   delete process.env["AGY_APP_DATA_DIR"];
+  delete process.env["ZCODE_HOME"];
   while (tempDirs.length > 0) {
     rmSync(tempDirs.pop()!, { recursive: true, force: true });
   }
@@ -224,6 +225,84 @@ describe("host.ts entry", () => {
       const res = await pendingWatch;
       expect(res.watching).toBe(false);
       expect(activeWatches[activeWatches.length - 1]!.disposed).toBe(true);
+    } finally {
+      await harness.experimental_dispose();
+    }
+  });
+
+  it("dispatches zcode list/detail and filters cross-thread noise when watching parent agents dir", async () => {
+    const zcodeHome = makeBrainRoot();
+    process.env["ZCODE_HOME"] = zcodeHome;
+    const agentsRoot = join(zcodeHome, "cli", "agents");
+    mkdirSync(agentsRoot, { recursive: true });
+
+    const activeWatches: Array<{
+      rootPath: string;
+      listener: (event: unknown) => Promise<void> | void;
+    }> = [];
+
+    const harness = experimental_createHostEntryHarness(hostEntry, {
+      experimental_watch: async (options, listener) => {
+        activeWatches.push({
+          rootPath: options.rootPath,
+          listener: listener as (event: unknown) => Promise<void> | void,
+        });
+        return { dispose: async () => {} };
+      },
+    });
+
+    try {
+      // Before thread dir exists, watchHostThread watches agentsRoot and ignores other threads
+      const started = await harness.experimental_call("watchHostThread", {
+        threadId: "thr_z_watch",
+        providerKind: "zcode",
+        providerThreadId: "bb-native-z-target",
+      });
+      expect(started.watching).toBe(true);
+      expect(activeWatches[0]!.rootPath).toBe(agentsRoot);
+
+      // Change in another thread must NOT emit a signal
+      await activeWatches[0]!.listener({
+        kind: "changes",
+        changes: [{ path: join(agentsRoot, "bb-native-other", "agent_1", "metadata.json"), type: "update" }],
+      });
+      expect(harness.experimental_getSignals()).toHaveLength(0);
+
+      // Change in target thread MUST emit a signal
+      await activeWatches[0]!.listener({
+        kind: "changes",
+        changes: [{ path: join(agentsRoot, "bb-native-z-target", "agent_1", "metadata.json"), type: "create" }],
+      });
+      expect(harness.experimental_getSignals()).toHaveLength(1);
+
+      // Now create the agent dir and verify listHostSubagents + getHostSubagentDetail
+      const agentDir = join(agentsRoot, "bb-native-z-target", "agent_1");
+      mkdirSync(agentDir, { recursive: true });
+      writeFileSync(
+        join(agentDir, "metadata.json"),
+        JSON.stringify({
+          agentId: "agent_1",
+          description: "ZCode Host Worker",
+          status: "completed",
+        }),
+        "utf8",
+      );
+      writeFileSync(join(agentDir, "task.output"), "Task fallback output", "utf8");
+
+      const list = await harness.experimental_call("listHostSubagents", {
+        providerKind: "zcode",
+        providerThreadId: "bb-native-z-target",
+      });
+      expect(list.summaries).toHaveLength(1);
+      expect(list.summaries[0]!.id).toBe("agent_1");
+
+      const detail = await harness.experimental_call("getHostSubagentDetail", {
+        providerKind: "zcode",
+        providerThreadId: "bb-native-z-target",
+        subagentId: "agent_1",
+      });
+      expect(detail.detail).not.toBeNull();
+      expect(detail.detail!.finalOutput).toBe("Task fallback output");
     } finally {
       await harness.experimental_dispose();
     }

@@ -104,6 +104,8 @@ export function formatSourceLabel(source: SubagentSource): string {
       return "OpenCode";
     case "kimi-code":
       return "Kimi Code";
+    case "zcode":
+      return "ZCode";
     case "bb-events":
       return "Native";
   }

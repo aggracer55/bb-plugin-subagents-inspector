@@ -10,7 +10,12 @@ import {
   subagentsListResultSchema,
 } from "./src/types.js";
 
-export const hostProviderKindSchema = z.enum(["agy", "opencode", "kimi-code"]);
+export const hostProviderKindSchema = z.enum([
+  "agy",
+  "opencode",
+  "kimi-code",
+  "zcode",
+]);
 export type HostProviderKind = z.infer<typeof hostProviderKindSchema>;
 
 export const hostListOutputSchema = z

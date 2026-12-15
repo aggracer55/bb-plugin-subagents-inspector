@@ -103,7 +103,29 @@ function mapStepStatus(status: SubagentStatus): SubagentToolCallStatus {
   return "completed";
 }
 
-function summarizeToolArgs(item: Record<string, unknown>): string {
+function parseRecord(raw: unknown): Record<string, unknown> | null {
+  const direct = asRecord(raw);
+  if (direct) return direct;
+  if (typeof raw === "string" && raw.trim() !== "") {
+    try {
+      return asRecord(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function extractToolArguments(
+  item: Record<string, unknown>,
+): Record<string, unknown> | null {
+  return parseRecord(item.arguments) ?? parseRecord(item.input);
+}
+
+function summarizeToolArgs(
+  item: Record<string, unknown>,
+  preparsedArgs?: Record<string, unknown> | null,
+): string {
   const kind = asString(item.type) ?? "";
   if (kind === "commandExecution") {
     const cmd = asString(item.command) ?? asString(item.cmd) ?? "";
@@ -133,7 +155,7 @@ function summarizeToolArgs(item: Record<string, unknown>): string {
       "";
     return truncateChars(filePath, LIMITS.maxToolSummaryChars).value;
   }
-  const args = asRecord(item.arguments) ?? asRecord(item.input);
+  const args = preparsedArgs !== undefined ? preparsedArgs : extractToolArguments(item);
   if (args) {
     const first =
       asString(args.path) ??
@@ -247,6 +269,8 @@ interface MutableSubagent {
   explicitToolCallCount: number | null;
   prompt: string | null;
   finalOutput: string | null;
+  handbackInvocationIds: Set<string>;
+  pendingHandbackByToolId: Map<string, string>;
   turnCount: number;
   invocationIds: Set<string>;
   stepOrder: string[];
@@ -279,6 +303,8 @@ function createMutable(
     explicitToolCallCount: null,
     prompt: null,
     finalOutput: null,
+    handbackInvocationIds: new Set<string>(),
+    pendingHandbackByToolId: new Map<string, string>(),
     turnCount: 0,
     invocationIds: new Set<string>(),
     stepOrder: [],
@@ -446,7 +472,9 @@ export function reduceBbEventsToSubagents(
         const bounded = truncateText(next, LIMITS.maxPromptOrOutputBytes);
         step.text = bounded.value;
         if (bounded.truncated) group.truncated = true;
-        group.finalOutput = step.text;
+        if (!group.handbackInvocationIds.has(parentToolCallId)) {
+          group.finalOutput = step.text;
+        }
         group.latestActivity = "Responding…";
       }
       continue;
@@ -520,7 +548,7 @@ export function reduceBbEventsToSubagents(
       }
 
       const summaryText = asString(item.summary) ?? asString(item.output);
-      if (summaryText) {
+      if (summaryText && !group.handbackInvocationIds.has(itemId)) {
         const bounded = truncateText(summaryText, LIMITS.maxPromptOrOutputBytes);
         group.finalOutput = bounded.value;
         if (bounded.truncated) group.truncated = true;
@@ -538,7 +566,14 @@ export function reduceBbEventsToSubagents(
         if (parentGroup) {
           recordUsage(parentGroup, `bg:${itemId}`, asRecord(item.usage));
           const summaryText = asString(item.summary);
-          if (summaryText && !parentGroup.finalOutput) {
+          if (
+            summaryText &&
+            !parentGroup.finalOutput &&
+            !(
+              parentToolCallId !== null &&
+              parentGroup.handbackInvocationIds.has(parentToolCallId)
+            )
+          ) {
             const bounded = truncateText(summaryText, LIMITS.maxPromptOrOutputBytes);
             parentGroup.finalOutput = bounded.value;
             if (bounded.truncated) parentGroup.truncated = true;
@@ -589,7 +624,7 @@ export function reduceBbEventsToSubagents(
       }
       recordUsage(group, `bg:${itemId}`, asRecord(item.usage));
       const summaryText = asString(item.summary);
-      if (summaryText) {
+      if (summaryText && !group.handbackInvocationIds.has(itemId)) {
         const bounded = truncateText(summaryText, LIMITS.maxPromptOrOutputBytes);
         group.finalOutput = bounded.value;
         if (bounded.truncated) group.truncated = true;
@@ -722,19 +757,53 @@ export function reduceBbEventsToSubagents(
       const bounded = truncateText(text, LIMITS.maxPromptOrOutputBytes);
       step.text = bounded.value;
       if (bounded.truncated) group.truncated = true;
-      group.finalOutput = step.text;
+      if (!group.handbackInvocationIds.has(parentToolCallId)) {
+        group.finalOutput = step.text;
+      }
       group.latestActivity = "Responding…";
       continue;
     }
 
     // Tool-like child items: commandExecution, toolCall, fileRead, fileChange, search, webFetch, webSearch, etc.
     const toolName = asString(item.tool) ?? itemType;
-    const summary = summarizeToolArgs(item);
+    const toolArgs = extractToolArguments(item);
     const toolStatus = mapStepStatus(
       mapStatus(
         item.status ?? (event.type === "item/completed" ? "completed" : "running"),
       ),
     );
+    let handbackSummary: string | null = null;
+    if (toolName === "SubagentHandback") {
+      const explicitMsg = asString(toolArgs?.message);
+      if (explicitMsg) {
+        const firstLine = explicitMsg
+          .split(/\r?\n/u)
+          .map((l) => l.trim())
+          .find(Boolean);
+        if (firstLine) {
+          handbackSummary = truncateChars(
+            firstLine,
+            LIMITS.maxToolSummaryChars,
+          ).value;
+        }
+      }
+      if (toolStatus === "failed") {
+        group.pendingHandbackByToolId.delete(itemId);
+      } else if (toolStatus === "completed") {
+        const handbackMsg =
+          explicitMsg ?? group.pendingHandbackByToolId.get(itemId) ?? null;
+        group.pendingHandbackByToolId.delete(itemId);
+        if (handbackMsg) {
+          const bounded = truncateText(handbackMsg, LIMITS.maxPromptOrOutputBytes);
+          group.finalOutput = bounded.value;
+          group.handbackInvocationIds.add(parentToolCallId);
+          if (bounded.truncated) group.truncated = true;
+        }
+      } else if (explicitMsg) {
+        group.pendingHandbackByToolId.set(itemId, explicitMsg);
+      }
+    }
+    const summary = handbackSummary ?? summarizeToolArgs(item, toolArgs);
     const rawOut = extractToolOutput(item);
     let outputPreview: string | null = null;
     if (rawOut !== null) {

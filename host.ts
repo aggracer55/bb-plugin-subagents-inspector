@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { basename, dirname, relative } from "node:path";
 import {
   experimental_defineHostEntry,
   type ExperimentalHostWatchEvent,
@@ -22,6 +22,11 @@ import {
   getOpenCodeSubagentDetail,
   listOpenCodeSubagents,
 } from "./src/adapters/host-opencode.js";
+import {
+  getZcodeSubagentDetail,
+  getZcodeWatchPaths,
+  listZcodeSubagents,
+} from "./src/adapters/host-zcode.js";
 
 const DEFAULT_WATCH_TTL_MS = 90_000;
 
@@ -93,21 +98,48 @@ async function collectWatchPaths(
     const res = await listOpenCodeSubagents(providerThreadId);
     return res.watchPaths;
   }
+  if (providerKind === "zcode") {
+    return getZcodeWatchPaths(providerThreadId);
+  }
   const res = await listKimiSubagents(providerThreadId, {
     parentThreadActive: true,
   });
   return res.watchPaths;
 }
 
+function isZcodeChangeForThread(
+  changePath: string,
+  rootPath: string,
+  providerThreadId: string,
+): boolean {
+  const rel = changePath.startsWith(rootPath)
+    ? relative(rootPath, changePath)
+    : changePath;
+  const normalized = rel.replace(/\\/gu, "/").replace(/^\/+/u, "");
+  return (
+    normalized === providerThreadId ||
+    normalized.startsWith(`${providerThreadId}/`) ||
+    normalized.includes(`/${providerThreadId}/`) ||
+    normalized.endsWith(`/${providerThreadId}`)
+  );
+}
+
 function shouldEmitWatchEvent(
   providerKind: HostProviderKind,
   event: ExperimentalHostWatchEvent,
+  rootPath: string,
+  providerThreadId: string,
 ): boolean {
   if (event.kind === "watch-error") return false;
   if (event.kind === "rescan-required") return true;
   if (providerKind === "opencode") {
     return event.changes.some((c) =>
       basename(c.path).startsWith("opencode.db"),
+    );
+  }
+  if (providerKind === "zcode" && basename(rootPath) !== providerThreadId) {
+    return event.changes.some((c) =>
+      isZcodeChangeForThread(c.path, rootPath, providerThreadId),
     );
   }
   return event.changes.length > 0;
@@ -141,6 +173,16 @@ export default experimental_defineHostEntry({
           warning: res.warning,
         };
       }
+      if (providerKind === "zcode") {
+        const res = await listZcodeSubagents(providerThreadId, {
+          parentThreadActive,
+        });
+        return {
+          summaries: res.summaries,
+          truncated: res.truncated,
+          warning: res.warning,
+        };
+      }
       const res = await listKimiSubagents(providerThreadId, {
         parentThreadActive,
       });
@@ -166,6 +208,14 @@ export default experimental_defineHostEntry({
       }
       if (providerKind === "opencode") {
         return getOpenCodeSubagentDetail(providerThreadId, subagentId);
+      }
+      if (providerKind === "zcode") {
+        const detail = await getZcodeSubagentDetail(
+          providerThreadId,
+          subagentId,
+          { parentThreadActive },
+        );
+        return { detail, warning: null };
       }
       const detail = await getKimiSubagentDetail(providerThreadId, subagentId, {
         parentThreadActive,
@@ -224,7 +274,15 @@ export default experimental_defineHostEntry({
               maxWaitMs: 1500,
             },
             async (event) => {
-              if (hostDisposed || !shouldEmitWatchEvent(providerKind, event)) {
+              if (
+                hostDisposed ||
+                !shouldEmitWatchEvent(
+                  providerKind,
+                  event,
+                  rootPath,
+                  providerThreadId,
+                )
+              ) {
                 return;
               }
               try {

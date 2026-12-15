@@ -480,4 +480,304 @@ describe("bb-events adapter", () => {
     expect(res.summaries[0]!.status).toBe("running");
     expect(res.summaries[0]!.finishedAt).toBeNull();
   });
+
+  it("uses SubagentHandback arguments.message as finalOutput and prevents delegation/backgroundTask stubs from overwriting it", () => {
+    const report = "## Audit Report\n\nAll 3 endpoints passed validation.";
+    const events: RawBbThreadEvent[] = [
+      ev(1, "item/started", {
+        item: {
+          type: "delegation",
+          id: "del-hb",
+          childRef: "ref-hb",
+          label: "Code Auditor",
+          status: "pending",
+        },
+      }),
+      ev(
+        2,
+        "item/started",
+        {
+          item: {
+            type: "toolCall",
+            id: "tc-hb",
+            tool: "SubagentHandback",
+            status: "running",
+            arguments: { message: report },
+          },
+        },
+        { parentToolCallId: "del-hb" },
+      ),
+      ev(
+        3,
+        "item/completed",
+        {
+          item: {
+            type: "toolCall",
+            id: "tc-hb",
+            tool: "SubagentHandback",
+            status: "completed",
+            arguments: { message: report },
+            output: JSON.stringify({
+              success: true,
+              message: "Report delivered to your caller.",
+            }),
+          },
+        },
+        { parentToolCallId: "del-hb" },
+      ),
+      ev(
+        4,
+        "item/backgroundTask/completed",
+        {
+          item: {
+            type: "backgroundTask",
+            id: "bg-hb",
+            taskType: "local_agent",
+            status: "completed",
+            summary:
+              'This agent\'s report was delivered to you as a message from "ref-hb" (its SubagentHandback call). Read it there; it is not repeated here.',
+          },
+        },
+        { parentToolCallId: "del-hb" },
+      ),
+      ev(5, "item/completed", {
+        item: {
+          type: "delegation",
+          id: "del-hb",
+          childRef: "ref-hb",
+          label: "Code Auditor",
+          status: "completed",
+          summary:
+            'This agent\'s report was delivered to you as a message from "ref-hb" (its SubagentHandback call). Read it there; it is not repeated here.',
+        },
+      }),
+    ];
+
+    const res = reduceBbEventsToSubagents(events);
+    const detail = res.details.get("ref-hb")!;
+    expect(detail.finalOutput).toBe(report);
+  });
+
+  it("ignores empty SubagentHandback message and keeps normal delegation summary", () => {
+    const events: RawBbThreadEvent[] = [
+      ev(1, "item/started", {
+        item: {
+          type: "delegation",
+          id: "del-empty-hb",
+          childRef: "ref-empty-hb",
+          label: "Worker",
+          status: "pending",
+        },
+      }),
+      ev(
+        2,
+        "item/completed",
+        {
+          item: {
+            type: "toolCall",
+            id: "tc-empty-hb",
+            tool: "SubagentHandback",
+            status: "completed",
+            arguments: { message: "   " },
+          },
+        },
+        { parentToolCallId: "del-empty-hb" },
+      ),
+      ev(3, "item/completed", {
+        item: {
+          type: "delegation",
+          id: "del-empty-hb",
+          childRef: "ref-empty-hb",
+          label: "Worker",
+          status: "completed",
+          summary: "Normal fallback summary",
+        },
+      }),
+    ];
+
+    const res = reduceBbEventsToSubagents(events);
+    expect(res.details.get("ref-empty-hb")!.finalOutput).toBe(
+      "Normal fallback summary",
+    );
+  });
+
+  it("preserves SubagentHandback report on top-level backgroundTask and allows newer SubagentHandback to update it", () => {
+    const events: RawBbThreadEvent[] = [
+      ev(1, "item/started", {
+        item: {
+          type: "backgroundTask",
+          id: "bg-top-hb",
+          taskType: "local_agent",
+          description: "Background Reviewer",
+          status: "running",
+        },
+      }),
+      ev(
+        2,
+        "item/completed",
+        {
+          item: {
+            type: "toolCall",
+            id: "tc-hb-1",
+            tool: "SubagentHandback",
+            status: "completed",
+            arguments: { message: "Draft report v1" },
+          },
+        },
+        { parentToolCallId: "bg-top-hb" },
+      ),
+      ev(
+        3,
+        "item/completed",
+        {
+          item: {
+            type: "toolCall",
+            id: "tc-hb-2",
+            tool: "SubagentHandback",
+            status: "completed",
+            arguments: { message: "Final report v2" },
+          },
+        },
+        { parentToolCallId: "bg-top-hb" },
+      ),
+      ev(4, "item/backgroundTask/completed", {
+        item: {
+          type: "backgroundTask",
+          id: "bg-top-hb",
+          taskType: "local_agent",
+          description: "Background Reviewer",
+          status: "completed",
+          summary: "Harness stub summary",
+        },
+      }),
+    ];
+
+    const res = reduceBbEventsToSubagents(events);
+    expect(res.details.get("bg-top-hb")!.finalOutput).toBe("Final report v2");
+  });
+
+  it("keeps SubagentHandback report over subsequent agentMessage/delta in the same turn, resets on next turn, and ignores failed handback", () => {
+    const events: RawBbThreadEvent[] = [
+      // Turn 1: SubagentHandback succeeds, then agent emits a closing agentMessage + delta
+      ev(1, "item/started", {
+        item: {
+          type: "delegation",
+          id: "del-t1",
+          childRef: "ref-mt",
+          label: "Multi-turn Agent",
+          status: "pending",
+        },
+      }),
+      ev(
+        2,
+        "item/started",
+        {
+          item: {
+            type: "toolCall",
+            id: "tc-hb-t1",
+            tool: "SubagentHandback",
+            status: "running",
+            arguments: { message: "Turn 1 full report" },
+          },
+        },
+        { parentToolCallId: "del-t1" },
+      ),
+      ev(
+        3,
+        "item/completed",
+        {
+          item: {
+            type: "toolCall",
+            id: "tc-hb-t1",
+            tool: "SubagentHandback",
+            status: "completed",
+            output: '{"success":true}',
+          },
+        },
+        { parentToolCallId: "del-t1" },
+      ),
+      ev(
+        4,
+        "item/agentMessage/delta",
+        { itemId: "msg-t1", delta: "Done." },
+        { parentToolCallId: "del-t1" },
+      ),
+      ev(
+        5,
+        "item/completed",
+        {
+          item: {
+            type: "agentMessage",
+            id: "msg-t1",
+            text: "Done. Report delivered.",
+          },
+        },
+        { parentToolCallId: "del-t1" },
+      ),
+      ev(6, "item/completed", {
+        item: {
+          type: "delegation",
+          id: "del-t1",
+          childRef: "ref-mt",
+          label: "Multi-turn Agent",
+          status: "completed",
+          summary: "Stub summary for turn 1",
+        },
+      }),
+    ];
+
+    const afterTurn1 = reduceBbEventsToSubagents(events);
+    const detailT1 = afterTurn1.details.get("ref-mt")!;
+    expect(detailT1.finalOutput).toBe("Turn 1 full report");
+    expect(detailT1.steps.some((s) => s.text === "Done. Report delivered.")).toBe(
+      true,
+    );
+    const hbTool = detailT1.steps
+      .flatMap((s) => s.toolCalls)
+      .find((tc) => tc.name === "SubagentHandback")!;
+    expect(hbTool.summary).toBe("Turn 1 full report");
+
+    // Turn 2: failed SubagentHandback must not overwrite finalOutput or block Turn 2 summary
+    const turn2Events: RawBbThreadEvent[] = [
+      ...events,
+      ev(7, "item/started", {
+        item: {
+          type: "delegation",
+          id: "del-t2",
+          childRef: "ref-mt",
+          label: "Multi-turn Agent",
+          status: "pending",
+        },
+      }),
+      ev(
+        8,
+        "item/completed",
+        {
+          item: {
+            type: "toolCall",
+            id: "tc-hb-fail",
+            tool: "SubagentHandback",
+            status: "failed",
+            arguments: { message: "Should not be used" },
+          },
+        },
+        { parentToolCallId: "del-t2" },
+      ),
+      ev(9, "item/completed", {
+        item: {
+          type: "delegation",
+          id: "del-t2",
+          childRef: "ref-mt",
+          label: "Multi-turn Agent",
+          status: "completed",
+          summary: "Turn 2 real summary",
+        },
+      }),
+    ];
+
+    const afterTurn2 = reduceBbEventsToSubagents(turn2Events);
+    expect(afterTurn2.details.get("ref-mt")!.finalOutput).toBe(
+      "Turn 2 real summary",
+    );
+  });
 });

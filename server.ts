@@ -23,6 +23,7 @@ const MAX_EVENT_PAGES = 100;
 const MAX_CACHED_THREADS = 64;
 const MAX_CACHED_EVENTS_PER_THREAD = 10_000;
 const SERVER_VIEWER_LEASE_MS = 95_000;
+const WATCH_REFRESH_MIN_INTERVAL_MS = 1_500;
 
 const RELEVANT_EVENT_TYPES = [
   "thread/identity",
@@ -62,6 +63,13 @@ function mapProviderToHostKind(providerId: string | null): HostProviderKind | nu
   if (providerId === "acp-opencode" || providerId === "opencode") return "opencode";
   if (providerId === "acp-kimi-code" || providerId === "kimi-code") {
     return "kimi-code";
+  }
+  if (
+    providerId === "acp-zcode-cli" ||
+    providerId === "acp-zcode" ||
+    providerId === "zcode"
+  ) {
+    return "zcode";
   }
   return null;
 }
@@ -150,6 +158,8 @@ export default async function plugin(bb: BbPluginApi) {
   const eventCache = new Map<string, ThreadEventCacheEntry>();
   const inflightEventLoads = new Map<string, Promise<ThreadEventCacheEntry>>();
   const watchedThreads = new Map<string, WatchedThreadRecord>();
+  const lastWatchRefreshAt = new Map<string, number>();
+  const inflightWatchRefreshes = new Set<string>();
   const viewerGenerations = new Map<string, number>();
   const hostIdByEnvCache = new Map<string, string | null>();
   let cachedPrimaryHostId: string | null | undefined = undefined;
@@ -461,21 +471,36 @@ export default async function plugin(bb: BbPluginApi) {
   // Invalidate RPC queries and notify interested clients when BB thread events advance
   bb.events.on("experimental_thread.events", ({ thread }) => {
     notifyThreadChanged(thread.id);
-    // If this thread has an active host watch (e.g. agy just spawned a new subagent), refresh watch dirs
+    // If this thread has an active host watch (e.g. agy or zcode just spawned a new subagent), refresh watch dirs (throttled)
     const watched = watchedThreads.get(thread.id);
-    if (watched && watched.providerKind === "agy") {
-      void hostClient
-        .call(
-          "watchHostThread",
-          {
-            threadId: thread.id,
-            providerKind: watched.providerKind,
-            providerThreadId: watched.providerThreadId,
-            ttlMs: 90_000,
-          },
-          { hostId: watched.hostId },
-        )
-        .catch(() => undefined);
+    if (
+      watched &&
+      (watched.providerKind === "agy" || watched.providerKind === "zcode")
+    ) {
+      const now = Date.now();
+      const lastRefresh = lastWatchRefreshAt.get(thread.id) ?? 0;
+      if (
+        !inflightWatchRefreshes.has(thread.id) &&
+        now - lastRefresh >= WATCH_REFRESH_MIN_INTERVAL_MS
+      ) {
+        lastWatchRefreshAt.set(thread.id, now);
+        inflightWatchRefreshes.add(thread.id);
+        void hostClient
+          .call(
+            "watchHostThread",
+            {
+              threadId: thread.id,
+              providerKind: watched.providerKind,
+              providerThreadId: watched.providerThreadId,
+              ttlMs: 90_000,
+            },
+            { hostId: watched.hostId },
+          )
+          .catch(() => undefined)
+          .finally(() => {
+            inflightWatchRefreshes.delete(thread.id);
+          });
+      }
     }
   });
 
@@ -508,6 +533,8 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.events.on("thread.deleted", ({ thread }) => {
     eventCache.delete(thread.id);
+    lastWatchRefreshAt.delete(thread.id);
+    inflightWatchRefreshes.delete(thread.id);
     const rec = watchedThreads.get(thread.id);
     if (rec) {
       for (const timer of rec.viewers.values()) clearTimeout(timer);
@@ -529,6 +556,8 @@ export default async function plugin(bb: BbPluginApi) {
       rec.viewers.clear();
     }
     watchedThreads.clear();
+    lastWatchRefreshAt.clear();
+    inflightWatchRefreshes.clear();
     viewerGenerations.clear();
     eventCache.clear();
     inflightEventLoads.clear();

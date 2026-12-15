@@ -419,4 +419,114 @@ describe("server.ts orchestrator", () => {
       await harness.lifecycle.dispose();
     }
   });
+
+  it("routes acp-zcode-cli threads to the zcode host adapter", async () => {
+    const thread = makeThreadResponse({
+      id: "thr_zcode",
+      providerId: "acp-zcode-cli",
+      environmentId: "env_zcode",
+      status: "active",
+    });
+
+    const receivedInputs: Array<{ method: string; input: unknown }> = [];
+    const { bb, harness } = createFakePluginHost({
+      pluginId: "subagents-inspector",
+      sdk: {
+        threads: {
+          get: async () => thread,
+          events: {
+            list: async () => [
+              {
+                id: "ev_z1",
+                scope: { kind: "thread" },
+                threadId: "thr_zcode",
+                seq: 1,
+                type: "thread/identity",
+                createdAt: 1796000000000,
+                data: {
+                  threadId: "thr_zcode",
+                  providerThreadId: "bb-native-zcode-1",
+                  type: "thread/identity",
+                },
+              },
+            ],
+          },
+        },
+        environments: {
+          get: async () => ({ id: "env_zcode", hostId: "host_zcode" }),
+        },
+      },
+      experimental_callHostRpc: async ({ method, input }) => {
+        receivedInputs.push({ method, input });
+        if (method === "listHostSubagents") {
+          return {
+            summaries: [
+              {
+                id: "agent_z1",
+                parentId: null,
+                source: "zcode",
+                kind: "subagent",
+                title: "ZCode Worker",
+                subagentType: "coder",
+                model: null,
+                status: "running",
+                startedAt: "2026-12-05T10:00:00.000Z",
+                finishedAt: null,
+                durationMs: null,
+                stepCount: 0,
+                toolCallCount: 3,
+                childCount: 0,
+                runningChildCount: 0,
+                latestActivity: "Running…",
+                tokens: { input: 200, output: 50, cacheRead: 0 },
+              },
+            ],
+            truncated: false,
+            warning: null,
+          };
+        }
+        if (method === "watchHostThread") return { watching: true };
+        return { detail: null, warning: null };
+      },
+    });
+
+    await plugin(bb);
+    try {
+      const result = (await harness.behavior.callRpc("listSubagents", {
+        threadId: "thr_zcode",
+      })) as {
+        providerId: string | null;
+        subagents: Array<{ id: string; source: string }>;
+        hostWarning: string | null;
+      };
+      expect(result.providerId).toBe("acp-zcode-cli");
+      expect(result.hostWarning).toBeNull();
+      expect(result.subagents).toHaveLength(1);
+      expect(result.subagents[0]!.id).toBe("agent_z1");
+      expect(result.subagents[0]!.source).toBe("zcode");
+      expect(receivedInputs[0]).toEqual({
+        method: "listHostSubagents",
+        input: {
+          providerKind: "zcode",
+          providerThreadId: "bb-native-zcode-1",
+          parentThreadActive: true,
+        },
+      });
+
+      await harness.behavior.callRpc("setThreadWatch", {
+        threadId: "thr_zcode",
+        active: true,
+        viewerId: "v1",
+      });
+      expect(
+        receivedInputs.some(
+          (call) =>
+            call.method === "watchHostThread" &&
+            (call.input as { providerKind?: string }).providerKind === "zcode",
+        ),
+      ).toBe(true);
+    } finally {
+      await harness.lifecycle.dispose();
+    }
+  });
 });

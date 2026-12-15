@@ -24,6 +24,7 @@ export const subagentSourceSchema = z.enum([
   "agy",
   "opencode",
   "kimi-code",
+  "zcode",
 ]);
 export type SubagentSource = z.infer<typeof subagentSourceSchema>;
 
